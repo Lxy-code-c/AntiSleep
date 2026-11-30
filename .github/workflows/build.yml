@@ -34,18 +34,38 @@ jobs:
           cd windows
           $ver = "${{ github.ref_name }}".TrimStart("v")
           go build -ldflags="-H windowsgui -s -w -X main.appVersion=$ver" -o AntiSleep.exe .
-      - name: Embed icon + sign
+      - name: Embed icon
         shell: pwsh
         run: |
           python -m pip install --quiet --disable-pip-version-check pefile pillow
           python tools\win_icon.py windows\AntiSleep.exe macOS\AppIcon.png
-          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
-                      Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $signtool) { throw "signtool.exe not found" }
-          & $signtool.FullName sign /f windows\signing\AntiSleep.pfx /p antisleep /fd sha256 /v windows\AntiSleep.exe
-          $sig = Get-AuthenticodeSignature windows\AntiSleep.exe
-          Write-Host "signature status: $($sig.Status) / $($sig.SignerCertificate.Subject)"
-          if ($sig.Status -eq 'NotSigned') { throw "签名没写进去" }
+      # 签名靠 secrets，不靠仓库里的私钥：以前 pfx 和密码 'antisleep' 都写在
+      # 仓库里，等于任何人都能签发"看起来是 Lxy-code-c 发布"的 exe。
+      # 没配置 secret 时跳过签名，构建照常产出可用（未签名）exe。
+      - name: Sign (optional)
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.ANTISLEEP_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.ANTISLEEP_PFX_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:PFX_B64)) {
+            Write-Host "未配置 ANTISLEEP_PFX_BASE64，跳过签名（产物为未签名 exe）"
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "AntiSleep.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX_B64))
+          try {
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+                        Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw "signtool.exe not found" }
+            & $signtool.FullName sign /f $pfxPath /p $env:PFX_PASSWORD /fd sha256 /v windows\AntiSleep.exe
+            if ($LASTEXITCODE -ne 0) { throw "signtool 退出码 $LASTEXITCODE" }
+            $sig = Get-AuthenticodeSignature windows\AntiSleep.exe
+            Write-Host "signature status: $($sig.Status) / $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -eq 'NotSigned') { throw "签名没写进去" }
+          } finally {
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: AntiSleep-Windows

@@ -61,11 +61,21 @@
 
 ### Windows 首次运行
 
-exe 用仓库自带的自签名证书（`CN=Lxy-code-c`）做了 SHA-256 签名，右键属性能看到"数字签名"页；但自签名的根不在 Windows 受信任列表里，所以 SmartScreen 还是会提示"未知发布者"，点"更多信息 → 仍要运行"即可。
+自签名程序的通病是 SmartScreen 会提示"未知发布者"，点"更多信息 → 仍要运行"即可。
 
-想彻底消掉这个提示：右键 `windows/signing/AntiSleep.cer` → 安装证书 → 选"本地计算机" → 放进"受信任的根证书颁发机构"。之后发布者会显示为 Lxy-code-c。
+**请不要**为了消掉这个提示，去把仓库里的 `AntiSleep.cer` 装进"受信任的根证书颁发机构"。根证书一旦进信任链，这把钥匙签的任何程序（包括别人伪造的）都会被 Windows 当成 Lxy-code-c 发布；而早先版本的仓库里连私钥都是公开的，等于谁都能签。
 
-> 这是自己签自己的玩具证书，私钥就在仓库里，没有任何防伪能力——它只解决"有签名、少一次提示"，不代表这个 exe 经过第三方审计。
+> 现在仓库只保留公钥证书 `windows/signing/AntiSleep.cer`，私钥（`.key` / `.pem` / `.pfx`）已移除并被 `.gitignore` 阻止再次提交。CI 签名改为从仓库 secret 读取 pfx；没配置 secret 时产出未签名 exe。
+
+自己要签一份（或者换了新机器要重建证书）：
+
+```powershell
+cd windows\signing
+.\New-SigningCert.ps1          # 生成 AntiSleep.pfx + AntiSleep.cer，pfx 不要提交
+signtool sign /f AntiSleep.pfx /p <你设的密码> /fd sha256 ..\AntiSleep.exe
+```
+
+要在 CI 里自动签名，把 pfx 转 base64 存成仓库 secret `ANTISLEEP_PFX_BASE64`，密码存 `ANTISLEEP_PFX_PASSWORD`。
 
 - 点右上角 `×` 是收进托盘（防息屏继续生效）；
 - 托盘图标右键可"显示窗口 / 开始 / 停止 / 开机自启 / 退出"；
