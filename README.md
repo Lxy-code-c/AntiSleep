@@ -158,6 +158,18 @@ set GOOS=windows&& set GOARCH=amd64&& go build -ldflags="-H windowsgui -s -w" -o
 - macOS 上 `-s`（阻止系统睡眠）在电池供电时可能被系统忽略，接电源更稳。
 - 两者都不需要管理员权限。
 
+## 发布链路加固（2026-12-11，v1.2.7）
+
+构建工作流里有一步用 PowerShell 拼版本号，原来是把 tag 名直接塞进脚本：
+
+```yaml
+$ver = "${{ github.ref_name }}".TrimStart("v")
+```
+
+`${{ }}` 是 GitHub 在 runner 上做**文本替换**，不是安全传参。一个叫 `v1.0";calc` 的 tag，替换后就是一行可执行代码。现在改成走环境变量 `TAG_NAME`，并对取出的版本号加 `^[0-9]+\.[0-9]+` 校验，不符合就用 `0.0` 兜底——顺手也挡住了引号流进 `-ldflags`。
+
+能推 tag 的人本来就有写权限，所以这一条是**低危**（防失误多于防外部攻击）；但 `${{ }}` 进 `run:` 属于 GitHub 官方明确点名的反模式，改了成本几乎为零。
+
 ## License
 
 MIT © Lxy-code-c
